@@ -1,0 +1,17 @@
+spring:
+  profiles:
+    active:
+      - jdbc
+  datasource:
+    url: jdbc:postgresql://localhost:5432/mydb
+    username: postgres
+    password: postgres
+  jpa:
+    hibernate:
+      ddl-auto: validate
+bank:
+  transfer:
+    max-amount: 1000000
+    allow-same-currency-only: true
+  audit:
+    enabled: true

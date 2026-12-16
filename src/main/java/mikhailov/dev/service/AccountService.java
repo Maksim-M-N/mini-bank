@@ -1,0 +1,51 @@
+package mikhailov.dev.service;
+
+import mikhailov.dev.domain.Account;
+import mikhailov.dev.domain.enums.AccountStatus;
+import mikhailov.dev.domain.enums.CurrencyCode;
+import mikhailov.dev.exception.AccountNotFoundException;
+import mikhailov.dev.repository.AccountRepository;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.List;
+
+@Service
+public class AccountService {
+    private final AccountRepository accountRepository;
+
+    public AccountService(AccountRepository accountRepository) {
+        this.accountRepository = accountRepository;
+    }
+
+    public Account getByAccountNumber(String accountNumber) {
+        return accountRepository.findByAccountNumber(accountNumber).orElseThrow(
+                () -> new AccountNotFoundException("Счёт с номером " + accountNumber + " не найден"));
+    }
+
+    public List<Account> getAccountsByClientId(Long id) {
+        return accountRepository.findAllByClientId(id);
+    }
+
+    public List<Account> getActiveAccounts() {
+        return accountRepository.findActiveAccounts();
+    }
+
+    public List<Account> getBlockedAccounts() {
+        return accountRepository.findBlockedAccounts();
+    }
+
+    public List<Account> getAccountsByCurrency(CurrencyCode currency) {
+        return accountRepository.findAccountsByCurrency(currency);
+    }
+
+    public List<Account> getAccountsWithBalanceGreaterThan(BigDecimal amount) {
+        return accountRepository.findAccountsWithBalanceGreaterThan(amount);
+    }
+
+    @Transactional
+    public void updateStatus(Long accountId, AccountStatus status) {
+        accountRepository.updateStatus(accountId, status);
+    }
+}

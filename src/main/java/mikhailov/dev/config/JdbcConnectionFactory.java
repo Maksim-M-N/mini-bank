@@ -1,21 +1,24 @@
 package mikhailov.dev.config;
 
+import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
+
+import javax.sql.DataSource;
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.SQLException;
 
 public class JdbcConnectionFactory {
-    private final String url;
-    private final String username;
-    private final String password;
+    private final DataSource dataSource;
 
     public JdbcConnectionFactory(String url, String username, String password) {
-        this.url = url;
-        this.username = username;
-        this.password = password;
+        this(new DriverManagerDataSource(url, username, password));
+    }
+
+    public JdbcConnectionFactory(DataSource dataSource) {
+        this.dataSource = new TransactionAwareDataSourceProxy(dataSource);
     }
 
     public Connection getConnection() throws SQLException {
-        return DriverManager.getConnection(url, username, password);
+        return dataSource.getConnection();
     }
 }
