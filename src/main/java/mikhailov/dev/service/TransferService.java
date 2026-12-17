@@ -1,16 +1,18 @@
 package mikhailov.dev.service;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.config.BankProperties;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.Transfer;
-import mikhailov.dev.domain.enums.AccountStatus;
+import mikhailov.dev.domain.enums.TransferStatus;
 import mikhailov.dev.event.TransferFailedEvent;
 import mikhailov.dev.event.TransferSuccessEvent;
 import mikhailov.dev.exception.AccountNotFoundException;
 import mikhailov.dev.exception.TransferException;
 import mikhailov.dev.repository.AccountRepository;
 import mikhailov.dev.repository.TransferRepository;
+import mikhailov.dev.service.command.TransferCommand;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -20,43 +22,25 @@ import java.util.List;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class TransferService {
-    private final ApplicationEventPublisher eventPublisher;
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private final BankProperties properties;
 
-    public TransferService(ApplicationEventPublisher eventPublisher, AccountRepository accountRepository,
-                           TransferRepository transferRepository,
-                           BankProperties properties) {
-        this.eventPublisher = eventPublisher;
-        this.accountRepository = accountRepository;
-        this.transferRepository = transferRepository;
-        this.properties = properties;
-    }
-
     @Transactional
-    public Transfer transfer(String fromAccountNumber, String toAccountNumber,
-                             BigDecimal amount, String comment) {
+    public Transfer transfer(TransferCommand command) {
         log.info("Transfer started: from={}, to={}, amount={}",
-                fromAccountNumber, toAccountNumber, amount);
+                command.fromAccountNumber(),
+                command.toAccountNumber(),
+                command.amount());
 
         try {
-            return executeTransfer(fromAccountNumber, toAccountNumber, amount, comment);
+            return executeTransfer(command);
         } catch (RuntimeException exception) {
-            TransferFailedEvent event = new TransferFailedEvent(
-                    fromAccountNumber,
-                    toAccountNumber,
-                    amount,
-                    getFailureReason(exception)
-            );
-
-            log.warn("Transfer failed: from={}, to={}, amount={}, reason={}",
-                    fromAccountNumber, toAccountNumber, amount, event.reason());
-
-            eventPublisher.publishEvent(event);
-
+            publishFailedEvent(command, exception);
             throw exception;
         }
     }
@@ -66,88 +50,90 @@ public class TransferService {
     }
 
     public List<Transfer> getOutgoingTransfers(Long accountId) {
-        return transferRepository.findOutgoingTransfers(accountId);
+        return transferRepository.findByFromAccount_IdOrderByCreatedAtDescIdDesc(accountId);
     }
 
     public List<Transfer> getIncomingTransfers(Long accountId) {
-        return transferRepository.findIncomingTransfers(accountId);
+        return transferRepository.findByToAccount_IdOrderByCreatedAtDescIdDesc(accountId);
     }
 
     public List<Transfer> getSuccessfulTransfers() {
-        return transferRepository.findSuccessfulTransfers();
+        return transferRepository.findByStatusOrderByCreatedAtDescIdDesc(
+                TransferStatus.SUCCESS);
     }
 
     public List<Transfer> getTransfersWithoutComment() {
-        return transferRepository.findTransfersWithoutComment();
+        return transferRepository.findByCommentIsNullOrderByCreatedAtDescIdDesc();
     }
 
     public List<Transfer> getLargeTransfers(BigDecimal minAmount) {
-        return transferRepository.findLargeTransfers(minAmount);
+        return transferRepository.findByAmountGreaterThanOrderByCreatedAtDescIdDesc(
+                minAmount);
     }
 
-    private Account findAccount(String accountNumber) {
-        return accountRepository.findByAccountNumberForUpdate(accountNumber).orElseThrow(
-                () -> new AccountNotFoundException("Счёт с номером " + accountNumber + " не найден"));
-    }
+    private Transfer executeTransfer(TransferCommand command) {
+        validateCommand(command);
 
-    private Transfer executeTransfer(String fromAccountNumber, String toAccountNumber,
-                                     BigDecimal amount, String comment) {
-        if (fromAccountNumber == null || toAccountNumber == null) {
-            throw new IllegalArgumentException(
-                    "Номера счетов отправителя и получателя не должны быть пустыми");
-        }
+        LockedAccounts accounts = lockAccounts(
+                command.fromAccountNumber(),
+                command.toAccountNumber()
+        );
 
-        validateAmount(amount);
+        Account fromAccount = accounts.fromAccount();
+        Account toAccount = accounts.toAccount();
 
-        boolean fromFirst = fromAccountNumber.compareTo(toAccountNumber) <= 0;
+        validateTransfer(fromAccount, toAccount);
 
-        String firstNumber = fromFirst ? fromAccountNumber : toAccountNumber;
-        String secondNumber = fromFirst ? toAccountNumber : fromAccountNumber;
+        fromAccount.withdraw(command.amount());
+        toAccount.deposit(command.amount());
 
-        Account firstAccount = findAccount(firstNumber);
-        Account secondAccount = findAccount(secondNumber);
-
-        Account fromAccount = fromFirst ? firstAccount : secondAccount;
-        Account toAccount = fromFirst ? secondAccount : firstAccount;
-
-        validateTransfer(fromAccount, toAccount, amount);
-
-        BigDecimal newFromBalance = fromAccount.getBalance().subtract(amount);
-        BigDecimal newToBalance = toAccount.getBalance().add(amount);
-
-        accountRepository.updateBalance(fromAccount.getId(), newFromBalance);
-        accountRepository.updateBalance(toAccount.getId(), newToBalance);
-
-        Transfer transfer = new Transfer(fromAccount, toAccount, amount, comment);
+        Transfer transfer = new Transfer(
+                fromAccount,
+                toAccount,
+                command.amount(),
+                command.comment()
+        );
 
         transfer.markSuccessful();
 
         Transfer savedTransfer = transferRepository.save(transfer);
 
-        TransferSuccessEvent event = new TransferSuccessEvent(
-                savedTransfer.getId(),
-                savedTransfer.getFromAccount().getAccountNumber(),
-                savedTransfer.getToAccount().getAccountNumber(),
-                savedTransfer.getAmount()
-        );
-
-        eventPublisher.publishEvent(event);
+        publishSuccessEvent(savedTransfer);
 
         return savedTransfer;
     }
 
-    private String getFailureReason(RuntimeException exception) {
-        return switch (exception) {
-            case TransferException e -> e.getMessage();
-            case AccountNotFoundException e -> e.getMessage();
-            case IllegalArgumentException ignored -> "Некорректные параметры перевода";
-            default -> "Внутренняя ошибка при выполнении перевода";
-        };
+    private LockedAccounts lockAccounts(String fromNumber, String toNumber) {
+        boolean fromFirst = fromNumber.compareTo(toNumber) <= 0;
+
+        Account first = lockAccount(fromFirst ? fromNumber : toNumber);
+        Account second = lockAccount(fromFirst ? toNumber : fromNumber);
+
+        return fromFirst
+                ? new LockedAccounts(first, second)
+                : new LockedAccounts(second, first);
+    }
+
+    private Account lockAccount(String accountNumber) {
+        return accountRepository.findByAccountNumberForUpdate(accountNumber)
+                .orElseThrow(() -> new AccountNotFoundException(
+                        "Счёт с номером " + accountNumber + " не найден"));
+    }
+
+    private void validateCommand(TransferCommand command) {
+        if (command.fromAccountNumber() == null
+                || command.toAccountNumber() == null) {
+            throw new IllegalArgumentException(
+                    "Номера счетов отправителя и получателя не должны быть пустыми");
+        }
+
+        validateAmount(command.amount());
     }
 
     private void validateAmount(BigDecimal amount) {
         if (amount == null || amount.signum() <= 0) {
-            throw new IllegalArgumentException("Сумма перевода должна быть больше нуля");
+            throw new IllegalArgumentException(
+                    "Сумма перевода должна быть больше нуля");
         }
 
         if (amount.stripTrailingZeros().scale() > 2) {
@@ -155,34 +141,67 @@ public class TransferService {
                     "Недопустимая точность суммы перевода");
         }
 
-        if (amount.compareTo(properties.transfer().maxAmount()) > 0) {
+        BigDecimal maxAmount = properties.transfer().maxAmount();
+
+        if (amount.compareTo(maxAmount) > 0) {
             throw new IllegalArgumentException(
                     "Сумма перевода превышает максимально допустимую сумму: "
-                            + properties.transfer().maxAmount()
-            );
+                            + maxAmount);
         }
     }
 
-    private void validateTransfer(Account fromAccount, Account toAccount,
-                                  BigDecimal amount) {
+    private void validateTransfer(Account fromAccount, Account toAccount) {
         if (fromAccount.getId().equals(toAccount.getId())) {
             throw new IllegalArgumentException(
                     "Нельзя выполнить перевод на тот же счёт");
         }
 
-        if (fromAccount.getStatus() != AccountStatus.ACTIVE || toAccount.getStatus() != AccountStatus.ACTIVE) {
-            throw new TransferException(
-                    "Оба счёта должны быть активными");
-        }
-
-        if (amount.compareTo(fromAccount.getBalance()) > 0) {
-            throw new TransferException(
-                    "Недостаточно средств на счёте отправителя");
-        }
-
         if (properties.transfer().allowSameCurrencyOnly()
                 && fromAccount.getCurrencyCode() != toAccount.getCurrencyCode()) {
-            throw new TransferException("Переводы между счетами с разными валютами не поддерживаются");
+            throw new TransferException(
+                    "Переводы между счетами с разными валютами не поддерживаются");
         }
     }
+
+    private void publishSuccessEvent(Transfer transfer) {
+        eventPublisher.publishEvent(new TransferSuccessEvent(
+                transfer.getId(),
+                transfer.getFromAccount().getAccountNumber(),
+                transfer.getToAccount().getAccountNumber(),
+                transfer.getAmount()
+        ));
+    }
+
+    private void publishFailedEvent(TransferCommand command,
+                                    RuntimeException exception) {
+        String reason = getFailureReason(exception);
+
+        log.warn("Transfer failed: from={}, to={}, amount={}, reason={}",
+                command.fromAccountNumber(),
+                command.toAccountNumber(),
+                command.amount(),
+                reason);
+
+        eventPublisher.publishEvent(new TransferFailedEvent(
+                command.fromAccountNumber(),
+                command.toAccountNumber(),
+                command.amount(),
+                reason
+        ));
+    }
+
+    private String getFailureReason(RuntimeException exception) {
+        return switch (exception) {
+            case TransferException e -> e.getMessage();
+            case AccountNotFoundException e -> e.getMessage();
+            case IllegalArgumentException ignored ->
+                    "Некорректные параметры перевода";
+            default -> "Внутренняя ошибка при выполнении перевода";
+        };
+    }
+
+    private record LockedAccounts(
+            Account fromAccount,
+            Account toAccount
+    ) {}
 }

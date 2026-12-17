@@ -59,3 +59,16 @@ CREATE TABLE audit_events (
     success BOOLEAN NOT NULL,
     created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE INDEX idx_audit_events_created_at
+    ON audit_events (created_at DESC);
+
+CREATE INDEX idx_audit_events_account_number_created_at
+    ON audit_events (account_number, created_at DESC);
+
+CREATE INDEX idx_audit_events_event_type_created_at
+    ON audit_events (event_type, created_at DESC);
+
+CREATE INDEX idx_audit_events_failed_created_at
+    ON audit_events (created_at DESC)
+    WHERE success = false;
