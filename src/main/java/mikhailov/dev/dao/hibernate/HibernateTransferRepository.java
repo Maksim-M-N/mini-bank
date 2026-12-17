@@ -22,32 +22,24 @@ public class HibernateTransferRepository implements TransferRepository {
             ORDER BY t.createdAt DESC, t.id DESC
             """;
 
-    private final SessionFactory sessionFactory;
-    private final Session session;
+    private final HibernateSessionExecutor executor;
+
+    public HibernateTransferRepository(HibernateSessionExecutor executor) {
+        this.executor = executor;
+    }
 
     public HibernateTransferRepository(SessionFactory sessionFactory) {
-        this(sessionFactory, null);
+        this(new HibernateSessionExecutor(sessionFactory));
     }
 
     public HibernateTransferRepository(SessionFactory sessionFactory, Session session) {
-        this.sessionFactory = sessionFactory;
-        this.session = session;
+        this(new HibernateSessionExecutor(sessionFactory, session));
     }
 
     @Override
     public Transfer save(Transfer transfer) {
-        if (session != null) {
-            validateActiveSession();
-
-            session.persist(transfer);
-
-            return transfer;
-        }
-
-        return sessionFactory.fromTransaction(newSession -> {
-            newSession.persist(transfer);
-            return transfer;
-        });
+        executor.executeInTransaction(session -> session.persist(transfer));
+        return transfer;
     }
 
     @Override
@@ -93,38 +85,28 @@ public class HibernateTransferRepository implements TransferRepository {
 
     @Override
     public BigDecimal getTotalOutgoingAmount(Long accountId) {
-        try (Session session = sessionFactory.openSession()) {
-            SelectionQuery<BigDecimal> selectionQuery =
-                    session.createSelectionQuery("""
+        return executor.executeQuery(session -> session.createSelectionQuery("""
                             SELECT COALESCE(SUM(t.amount), 0)
                             FROM Transfer t
                             WHERE t.fromAccount.id = :accountId
                             AND t.status = :status
-                            """, BigDecimal.class);
-
-            return selectionQuery
-                    .setParameter("accountId", accountId)
-                    .setParameter("status", TransferStatus.SUCCESS)
-                    .getSingleResult();
-        }
+                            """, BigDecimal.class)
+                .setParameter("accountId", accountId)
+                .setParameter("status", TransferStatus.SUCCESS)
+                .getSingleResult());
     }
 
     @Override
     public BigDecimal getTotalIncomingAmount(Long accountId) {
-        try (Session session = sessionFactory.openSession()) {
-            SelectionQuery<BigDecimal> selectionQuery =
-                    session.createSelectionQuery("""
+        return executor.executeQuery(session -> session.createSelectionQuery("""
                             SELECT COALESCE(SUM(t.amount), 0)
                             FROM Transfer t
                             WHERE t.toAccount.id = :accountId
                             AND t.status = :status
-                            """, BigDecimal.class);
-
-            return selectionQuery
-                    .setParameter("accountId", accountId)
-                    .setParameter("status", TransferStatus.SUCCESS)
-                    .getSingleResult();
-        }
+                            """, BigDecimal.class)
+                .setParameter("accountId", accountId)
+                .setParameter("status", TransferStatus.SUCCESS)
+                .getSingleResult());
     }
 
     @Override
@@ -148,20 +130,13 @@ public class HibernateTransferRepository implements TransferRepository {
     }
 
     private List<Transfer> queryTransfers(String hql, Consumer<SelectionQuery<Transfer>> binder) {
-        try (Session session = sessionFactory.openSession()) {
+        return executor.executeQuery(session ->  {
             SelectionQuery<Transfer> query =
                     session.createSelectionQuery(hql, Transfer.class);
 
             binder.accept(query);
 
             return query.getResultList();
-        }
-    }
-
-    private void validateActiveSession() {
-        if (session == null || !session.isOpen() || !session.getTransaction().isActive()) {
-            throw new IllegalStateException(
-                    "Для выполнения операции необходима открытая сессия с активной транзакцией.");
-        }
+        });
     }
 }

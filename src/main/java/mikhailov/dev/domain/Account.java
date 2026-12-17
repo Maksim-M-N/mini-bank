@@ -6,6 +6,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
+import mikhailov.dev.exception.AccountStatusException;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
@@ -112,7 +113,7 @@ public class Account {
 
     private void closeAccount() {
         if (balance.signum() != 0) {
-            throw new IllegalStateException("Баланс должен быть равен 0");
+            throw new AccountStatusException("Невозможно закрыть счёт с ненулевым балансом");
         }
 
         if (status != AccountStatus.CLOSED) {

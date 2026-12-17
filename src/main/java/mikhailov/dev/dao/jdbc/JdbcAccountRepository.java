@@ -6,7 +6,10 @@ import mikhailov.dev.domain.Client;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
 import mikhailov.dev.dto.ClientBalanceSummary;
+import mikhailov.dev.exception.AccountNotFoundException;
+import mikhailov.dev.exception.AccountStatusException;
 import mikhailov.dev.repository.AccountRepository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.sql.*;
@@ -37,7 +40,11 @@ public class JdbcAccountRepository implements AccountRepository {
         """;
 
     private static final String FIND_BY_ID = BASE_SELECT + """
-        WHERE a.id = ?;
+        WHERE a.id = ?
+        """;
+
+    private static final String FIND_BY_ID_FOR_UPDATE = FIND_BY_ID + """
+        FOR UPDATE OF a
         """;
 
     private static final String FIND_BY_ACCOUNT_NUMBER = BASE_SELECT + """
@@ -116,6 +123,15 @@ public class JdbcAccountRepository implements AccountRepository {
         )
         """ + ORDER_BY;
 
+    private static final String EXISTS_BY_ID = """
+        SELECT EXISTS (
+            SELECT 1
+            FROM accounts
+            WHERE id = ?
+        );
+        """;
+
+
     private final JdbcConnectionFactory connectionFactory;
     private final Connection transactionConnection;
 
@@ -149,6 +165,16 @@ public class JdbcAccountRepository implements AccountRepository {
     }
 
     @Override
+    public Optional<Account> findByIdForUpdate(Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("ID счёта не должен быть null");
+        }
+
+        return findForUpdate(FIND_BY_ID_FOR_UPDATE,
+                statement -> statement.setLong(1, id));
+    }
+
+    @Override
     public Optional<Account> findByAccountNumber(String accountNumber) {
         try {
             if (transactionConnection != null) {
@@ -159,28 +185,37 @@ public class JdbcAccountRepository implements AccountRepository {
                 return executeFindByAccountNumber(connection, accountNumber);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Не удалось загрузить счёт с номером:" + accountNumber, e);
+            throw new RuntimeException("Не удалось загрузить счёт по номеру", e);
         }
     }
 
     @Override
     public Optional<Account> findByAccountNumberForUpdate(String accountNumber) {
-        if (transactionConnection == null) {
-            throw new IllegalStateException("Блокировка счёта требует активной транзакции");
-        }
+        return findForUpdate(FIND_BY_ACCOUNT_NUMBER_FOR_UPDATE, statement -> statement.setString(1, accountNumber));
+    }
 
+    private Optional<Account> findForUpdate(String sql, StatementSetter setter) {
         try {
-            return executeFindByAccountNumberForUpdate(transactionConnection, accountNumber);
+            if (transactionConnection != null) {
+                return executeFindForUpdate(transactionConnection, sql, setter);
+            }
+
+            if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw new IllegalStateException("Блокировка счёта требует активной транзакции");
+            }
+
+            try (Connection connection = connectionFactory.getConnection()) {
+                return executeFindForUpdate(connection, sql, setter);
+            }
         } catch (SQLException e) {
-            throw new RuntimeException(
-                    "Не удалось получить счёт с блокировкой, номер счёта: " + accountNumber, e);
+            throw new RuntimeException("Не удалось получить счёт с блокировкой", e);
         }
     }
 
-    private Optional<Account> executeFindByAccountNumberForUpdate(Connection connection,
-                                                         String accountNumber) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(FIND_BY_ACCOUNT_NUMBER_FOR_UPDATE)) {
-            statement.setString(1, accountNumber);
+    private Optional<Account> executeFindForUpdate(Connection connection, String sql,
+                                                   StatementSetter setter) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            setter.set(statement);
 
             try (ResultSet result = statement.executeQuery()) {
                 if (result.next()) {
@@ -365,8 +400,13 @@ public class JdbcAccountRepository implements AccountRepository {
             statement.setString(4, status.name());
 
             if (statement.executeUpdate() == 0) {
-                throw new IllegalStateException(
-                        "Счёт с id=" + accountId + " не найден или изменение статуса невозможно");
+                if (!existsById(connection, accountId)) {
+                    throw new AccountNotFoundException(
+                            "Счёт с указанным ID не найден");
+                }
+
+                throw new AccountStatusException(
+                        "Невозможно закрыть счёт с ненулевым балансом");
             }
         }
     }
@@ -417,6 +457,19 @@ public class JdbcAccountRepository implements AccountRepository {
                 closedAt,
                 client
         );
+    }
+
+    private boolean existsById(Connection connection, Long accountId) throws SQLException {
+
+        try (PreparedStatement statement = connection.prepareStatement(EXISTS_BY_ID)) {
+            statement.setLong(1, accountId);
+
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+
+                return result.getBoolean(1);
+            }
+        }
     }
 
     @FunctionalInterface
