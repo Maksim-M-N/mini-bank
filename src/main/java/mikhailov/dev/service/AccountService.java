@@ -5,6 +5,7 @@ import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
 import mikhailov.dev.exception.AccountNotFoundException;
 import mikhailov.dev.repository.AccountRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -14,9 +15,11 @@ import java.util.List;
 @Service
 @Transactional(readOnly = true)
 public class AccountService {
+    private final ApplicationEventPublisher eventPublisher;
     private final AccountRepository accountRepository;
 
-    public AccountService(AccountRepository accountRepository) {
+    public AccountService(ApplicationEventPublisher eventPublisher, AccountRepository accountRepository) {
+        this.eventPublisher = eventPublisher;
         this.accountRepository = accountRepository;
     }
 

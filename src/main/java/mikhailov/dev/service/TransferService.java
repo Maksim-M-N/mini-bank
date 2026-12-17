@@ -4,10 +4,13 @@ import mikhailov.dev.config.BankProperties;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.Transfer;
 import mikhailov.dev.domain.enums.AccountStatus;
+import mikhailov.dev.event.TransferFailedEvent;
+import mikhailov.dev.event.TransferSuccessEvent;
 import mikhailov.dev.exception.AccountNotFoundException;
 import mikhailov.dev.exception.TransferException;
 import mikhailov.dev.repository.AccountRepository;
 import mikhailov.dev.repository.TransferRepository;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,13 +20,15 @@ import java.util.List;
 @Service
 @Transactional(readOnly = true)
 public class TransferService {
+    private final ApplicationEventPublisher eventPublisher;
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
     private final BankProperties properties;
 
-    public TransferService(AccountRepository accountRepository,
+    public TransferService(ApplicationEventPublisher eventPublisher, AccountRepository accountRepository,
                            TransferRepository transferRepository,
                            BankProperties properties) {
+        this.eventPublisher = eventPublisher;
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
         this.properties = properties;
@@ -31,7 +36,54 @@ public class TransferService {
 
     @Transactional
     public Transfer transfer(String fromAccountNumber, String toAccountNumber,
-                         BigDecimal amount, String comment) {
+                             BigDecimal amount, String comment) {
+        try {
+            return executeTransfer(fromAccountNumber, toAccountNumber, amount, comment);
+        } catch (RuntimeException exception) {
+            TransferFailedEvent event = new TransferFailedEvent(
+                    fromAccountNumber,
+                    toAccountNumber,
+                    amount,
+                    getFailureReason(exception)
+            );
+
+            eventPublisher.publishEvent(event);
+
+            throw exception;
+        }
+    }
+
+    public List<Transfer> getTransfersByAccountId(Long accountId) {
+        return transferRepository.findByAccountId(accountId);
+    }
+
+    public List<Transfer> getOutgoingTransfers(Long accountId) {
+        return transferRepository.findOutgoingTransfers(accountId);
+    }
+
+    public List<Transfer> getIncomingTransfers(Long accountId) {
+        return transferRepository.findIncomingTransfers(accountId);
+    }
+
+    public List<Transfer> getSuccessfulTransfers() {
+        return transferRepository.findSuccessfulTransfers();
+    }
+
+    public List<Transfer> getTransfersWithoutComment() {
+        return transferRepository.findTransfersWithoutComment();
+    }
+
+    public List<Transfer> getLargeTransfers(BigDecimal minAmount) {
+        return transferRepository.findLargeTransfers(minAmount);
+    }
+
+    private Account findAccount(String accountNumber) {
+        return accountRepository.findByAccountNumberForUpdate(accountNumber).orElseThrow(
+                () -> new AccountNotFoundException("Счёт с номером " + accountNumber + " не найден"));
+    }
+
+    private Transfer executeTransfer(String fromAccountNumber, String toAccountNumber,
+                                     BigDecimal amount, String comment) {
         if (fromAccountNumber == null || toAccountNumber == null) {
             throw new IllegalArgumentException(
                     "Номера счетов отправителя и получателя не должны быть пустыми");
@@ -62,36 +114,27 @@ public class TransferService {
 
         transfer.markSuccessful();
 
-        return transferRepository.save(transfer);
+        Transfer savedTransfer = transferRepository.save(transfer);
+
+        TransferSuccessEvent event = new TransferSuccessEvent(
+                savedTransfer.getId(),
+                savedTransfer.getFromAccount().getAccountNumber(),
+                savedTransfer.getToAccount().getAccountNumber(),
+                savedTransfer.getAmount()
+        );
+
+        eventPublisher.publishEvent(event);
+
+        return savedTransfer;
     }
 
-    public List<Transfer> getTransfersByAccountId(Long accountId) {
-        return transferRepository.findByAccountId(accountId);
-    }
-
-    public List<Transfer> getOutgoingTransfers(Long accountId) {
-        return transferRepository.findOutgoingTransfers(accountId);
-    }
-
-    public List<Transfer> getIncomingTransfers(Long accountId) {
-        return transferRepository.findIncomingTransfers(accountId);
-    }
-
-    public List<Transfer> getSuccessfulTransfers() {
-        return transferRepository.findSuccessfulTransfers();
-    }
-
-    public List<Transfer> getTransfersWithoutComment() {
-        return transferRepository.findTransfersWithoutComment();
-    }
-
-    public List<Transfer> getLargeTransfers(BigDecimal minAmount) {
-        return transferRepository.findLargeTransfers(minAmount);
-    }
-
-    private Account findAccount(String accountNumber) {
-        return accountRepository.findByAccountNumberForUpdate(accountNumber).orElseThrow(
-                () -> new AccountNotFoundException("Счёт с номером " + accountNumber + " не найден"));
+    private String getFailureReason(RuntimeException exception) {
+        return switch (exception) {
+            case TransferException e -> e.getMessage();
+            case AccountNotFoundException e -> e.getMessage();
+            case IllegalArgumentException e -> "Некорректные параметры перевода";
+            default -> "Внутренняя ошибка при выполнении перевода";
+        };
     }
 
     private void validateAmount(BigDecimal amount) {
