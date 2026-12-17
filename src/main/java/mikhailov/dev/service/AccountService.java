@@ -12,6 +12,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 @Service
+@Transactional(readOnly = true)
 public class AccountService {
     private final AccountRepository accountRepository;
 

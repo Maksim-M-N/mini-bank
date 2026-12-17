@@ -1,10 +1,13 @@
 package mikhailov.dev.web.controller;
 
+import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import mikhailov.dev.domain.enums.CurrencyCode;
 import mikhailov.dev.service.AccountService;
+import mikhailov.dev.web.dto.request.UpdateAccountStatusRequest;
 import mikhailov.dev.web.dto.response.AccountResponse;
 import mikhailov.dev.web.mapper.AccountWebMapper;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -45,5 +48,13 @@ public class AccountController {
     @GetMapping("/search")
     public List<AccountResponse> getAccountsWithBalanceGreaterThan(@RequestParam BigDecimal minBalance) {
         return accountWebMapper.toResponseList(accountService.getAccountsWithBalanceGreaterThan(minBalance));
+    }
+
+    @PatchMapping("/{accountId}/status")
+    public ResponseEntity<Void> updateStatus(@PathVariable Long accountId,
+                                             @RequestBody @Valid UpdateAccountStatusRequest request) {
+        accountService.updateStatus(accountId, request.status());
+
+        return ResponseEntity.noContent().build();
     }
 }

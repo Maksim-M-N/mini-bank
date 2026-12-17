@@ -1,6 +1,7 @@
 package mikhailov.dev.config;
 
 import mikhailov.dev.dao.hibernate.HibernateAccountRepository;
+import mikhailov.dev.dao.hibernate.HibernateSessionExecutor;
 import mikhailov.dev.dao.hibernate.HibernateTransferRepository;
 import mikhailov.dev.dao.jdbc.JdbcAccountRepository;
 import mikhailov.dev.dao.jdbc.JdbcTransferRepository;
@@ -18,14 +19,20 @@ public class RepositoryConfig {
 
     @Bean
     @Profile("hibernate")
-    public AccountRepository hibernateAccountRepository(SessionFactory sessionFactory) {
-        return new HibernateAccountRepository(sessionFactory);
+    public AccountRepository hibernateAccountRepository(HibernateSessionExecutor executor) {
+        return new HibernateAccountRepository(executor);
     }
 
     @Bean
     @Profile("hibernate")
-    public TransferRepository hibernateTransferRepository(SessionFactory sessionFactory) {
-        return new HibernateTransferRepository(sessionFactory);
+    public TransferRepository hibernateTransferRepository(HibernateSessionExecutor executor) {
+        return new HibernateTransferRepository(executor);
+    }
+
+    @Bean
+    @Profile("hibernate")
+    public HibernateSessionExecutor hibernateSessionExecutor(SessionFactory sessionFactory) {
+        return new HibernateSessionExecutor(sessionFactory);
     }
 
     @Bean

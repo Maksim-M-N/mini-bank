@@ -6,7 +6,10 @@ import mikhailov.dev.domain.Client;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
 import mikhailov.dev.dto.ClientBalanceSummary;
+import mikhailov.dev.exception.AccountNotFoundException;
+import mikhailov.dev.exception.AccountStatusException;
 import mikhailov.dev.repository.AccountRepository;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.sql.*;
@@ -116,6 +119,15 @@ public class JdbcAccountRepository implements AccountRepository {
         )
         """ + ORDER_BY;
 
+    private static final String EXISTS_BY_ID = """
+        SELECT EXISTS (
+            SELECT 1
+            FROM accounts
+            WHERE id = ?
+        );
+        """;
+
+
     private final JdbcConnectionFactory connectionFactory;
     private final Connection transactionConnection;
 
@@ -165,12 +177,18 @@ public class JdbcAccountRepository implements AccountRepository {
 
     @Override
     public Optional<Account> findByAccountNumberForUpdate(String accountNumber) {
-        if (transactionConnection == null) {
-            throw new IllegalStateException("Блокировка счёта требует активной транзакции");
-        }
-
         try {
-            return executeFindByAccountNumberForUpdate(transactionConnection, accountNumber);
+            if (transactionConnection != null) {
+                return executeFindByAccountNumberForUpdate(transactionConnection, accountNumber);
+            }
+
+            if (!TransactionSynchronizationManager.isActualTransactionActive()) {
+                throw new IllegalStateException("Блокировка счёта требует активной транзакции");
+            }
+
+            try (Connection connection = connectionFactory.getConnection()) {
+                return executeFindByAccountNumberForUpdate(connection, accountNumber);
+            }
         } catch (SQLException e) {
             throw new RuntimeException(
                     "Не удалось получить счёт с блокировкой, номер счёта: " + accountNumber, e);
@@ -365,8 +383,13 @@ public class JdbcAccountRepository implements AccountRepository {
             statement.setString(4, status.name());
 
             if (statement.executeUpdate() == 0) {
-                throw new IllegalStateException(
-                        "Счёт с id=" + accountId + " не найден или изменение статуса невозможно");
+                if (!existsById(connection, accountId)) {
+                    throw new AccountNotFoundException(
+                            "Счёт с указанным ID не найден");
+                }
+
+                throw new AccountStatusException(
+                        "Невозможно закрыть счёт с ненулевым балансом");
             }
         }
     }
@@ -417,6 +440,19 @@ public class JdbcAccountRepository implements AccountRepository {
                 closedAt,
                 client
         );
+    }
+
+    private boolean existsById(Connection connection, Long accountId) throws SQLException {
+
+        try (PreparedStatement statement = connection.prepareStatement(EXISTS_BY_ID)) {
+            statement.setLong(1, accountId);
+
+            try (ResultSet result = statement.executeQuery()) {
+                result.next();
+
+                return result.getBoolean(1);
+            }
+        }
     }
 
     @FunctionalInterface
