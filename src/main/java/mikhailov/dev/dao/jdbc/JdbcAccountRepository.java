@@ -40,7 +40,11 @@ public class JdbcAccountRepository implements AccountRepository {
         """;
 
     private static final String FIND_BY_ID = BASE_SELECT + """
-        WHERE a.id = ?;
+        WHERE a.id = ?
+        """;
+
+    private static final String FIND_BY_ID_FOR_UPDATE = FIND_BY_ID + """
+        FOR UPDATE OF a
         """;
 
     private static final String FIND_BY_ACCOUNT_NUMBER = BASE_SELECT + """
@@ -161,6 +165,16 @@ public class JdbcAccountRepository implements AccountRepository {
     }
 
     @Override
+    public Optional<Account> findByIdForUpdate(Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("ID счёта не должен быть null");
+        }
+
+        return findForUpdate(FIND_BY_ID_FOR_UPDATE,
+                statement -> statement.setLong(1, id));
+    }
+
+    @Override
     public Optional<Account> findByAccountNumber(String accountNumber) {
         try {
             if (transactionConnection != null) {
@@ -177,9 +191,13 @@ public class JdbcAccountRepository implements AccountRepository {
 
     @Override
     public Optional<Account> findByAccountNumberForUpdate(String accountNumber) {
+        return findForUpdate(FIND_BY_ACCOUNT_NUMBER_FOR_UPDATE, statement -> statement.setString(1, accountNumber));
+    }
+
+    private Optional<Account> findForUpdate(String sql, StatementSetter setter) {
         try {
             if (transactionConnection != null) {
-                return executeFindByAccountNumberForUpdate(transactionConnection, accountNumber);
+                return executeFindForUpdate(transactionConnection, sql, setter);
             }
 
             if (!TransactionSynchronizationManager.isActualTransactionActive()) {
@@ -187,18 +205,17 @@ public class JdbcAccountRepository implements AccountRepository {
             }
 
             try (Connection connection = connectionFactory.getConnection()) {
-                return executeFindByAccountNumberForUpdate(connection, accountNumber);
+                return executeFindForUpdate(connection, sql, setter);
             }
         } catch (SQLException e) {
-            throw new RuntimeException(
-                    "Не удалось получить счёт с блокировкой, номер счёта: " + accountNumber, e);
+            throw new RuntimeException("Не удалось получить счёт с блокировкой", e);
         }
     }
 
-    private Optional<Account> executeFindByAccountNumberForUpdate(Connection connection,
-                                                         String accountNumber) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(FIND_BY_ACCOUNT_NUMBER_FOR_UPDATE)) {
-            statement.setString(1, accountNumber);
+    private Optional<Account> executeFindForUpdate(Connection connection, String sql,
+                                                   StatementSetter setter) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(sql)) {
+            setter.set(statement);
 
             try (ResultSet result = statement.executeQuery()) {
                 if (result.next()) {

@@ -3,6 +3,7 @@ package mikhailov.dev.service;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
+import mikhailov.dev.event.AccountStatusChangedEvent;
 import mikhailov.dev.exception.AccountNotFoundException;
 import mikhailov.dev.repository.AccountRepository;
 import org.springframework.context.ApplicationEventPublisher;
@@ -50,6 +51,22 @@ public class AccountService {
 
     @Transactional
     public void updateStatus(Long accountId, AccountStatus status) {
+        Account account = accountRepository.findByIdForUpdate(accountId)
+                .orElseThrow(() -> new AccountNotFoundException("Счёт с ID " + accountId + " не найден"));
+
+        AccountStatus oldStatus = account.getStatus();
+        if (oldStatus == status) {
+            return;
+        }
+
         accountRepository.updateStatus(accountId, status);
+
+        AccountStatusChangedEvent event = new AccountStatusChangedEvent(
+                account.getId(),
+                account.getAccountNumber(),
+                oldStatus,
+                status
+        );
+        eventPublisher.publishEvent(event);
     }
 }

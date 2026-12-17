@@ -43,6 +43,16 @@ public class HibernateAccountRepository implements AccountRepository {
     }
 
     @Override
+    public Optional<Account> findByIdForUpdate(Long id) {
+        if (id == null) {
+            throw new IllegalArgumentException("ID счёта не должен быть null");
+        }
+
+        return executor.executeInExistingTransaction(session ->
+                Optional.ofNullable(session.find(Account.class, id, LockModeType.PESSIMISTIC_WRITE)));
+    }
+
+    @Override
     public Optional<Account> findByAccountNumber(String accountNumber) {
         return executor.executeQuery(session -> session.createSelectionQuery(
                 "FROM Account a JOIN FETCH a.client WHERE a.accountNumber = :number ", Account.class)
