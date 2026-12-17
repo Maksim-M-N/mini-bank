@@ -15,3 +15,8 @@ bank:
     allow-same-currency-only: true
   audit:
     enabled: true
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics

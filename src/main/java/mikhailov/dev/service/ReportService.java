@@ -1,5 +1,6 @@
 package mikhailov.dev.service;
 
+import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.Transfer;
 import mikhailov.dev.domain.enums.TransferDirection;
@@ -19,6 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
+@Slf4j
 @Service
 @Transactional(readOnly = true)
 public class ReportService {
@@ -35,17 +37,19 @@ public class ReportService {
     }
 
     public ClientAccountsReportResponse getClientAccountsReport(Long clientId) {
+        log.info("Generating client accounts report clientId={}", clientId);
+
         List<Account> accounts = accountRepository.findAllByClientId(clientId);
 
         return reportWebMapper.toClientAccountsReportResponse(clientId, accounts);
     }
 
-    public List<AccountTransferHistoryResponse> getAccountTransferHistory(
-            String accountNumber) {
-
+    public List<AccountTransferHistoryResponse> getAccountTransferHistory(String accountNumber) {
         Account account = accountRepository.findByAccountNumber(accountNumber)
                 .orElseThrow(() -> new AccountNotFoundException(
                         "Счёт с номером " + accountNumber + " не найден"));
+
+        log.info("Generating transfer history: accountNumber={}", accountNumber);
 
         return transferRepository.findByAccountId(account.getId())
                 .stream()
@@ -60,6 +64,8 @@ public class ReportService {
     }
 
     public List<ClientBalanceSummaryResponse> getClientBalanceSummary() {
+        log.info("Generating client balance summary");
+
         return accountRepository.getClientBalanceSummary()
                 .stream()
                 .map(reportWebMapper::toBalanceSummaryResponse)
@@ -67,6 +73,8 @@ public class ReportService {
     }
 
     public List<RichClientResponse> getRichClients(BigDecimal minTotalBalance) {
+        log.info("Generating rich clients report minTotalBalance={}", minTotalBalance);
+
         return accountRepository.getRichClients(minTotalBalance)
                 .stream()
                 .map(reportWebMapper::toRichClientResponse)
@@ -74,6 +82,8 @@ public class ReportService {
     }
 
     public List<AccountResponse> getAccountsWithTransfers() {
+        log.info("Generating accounts with transfers report");
+
         List<Account> accounts = accountRepository.findAccountsWithTransfers();
 
         return reportWebMapper.toAccountResponseList(accounts);

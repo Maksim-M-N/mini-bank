@@ -1,6 +1,7 @@
 package mikhailov.dev.listener;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.domain.enums.AuditEventType;
 import mikhailov.dev.event.TransferFailedEvent;
 import mikhailov.dev.event.TransferSuccessEvent;
@@ -9,6 +10,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class TransferEventListener {
@@ -16,6 +18,9 @@ public class TransferEventListener {
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void handleTransferSuccess(TransferSuccessEvent event) {
+        log.info("Transfer completed successfully: from={}, to={}, amount={}",
+                event.fromAccountNumber(), event.toAccountNumber(), event.amount());
+
         String message = "Успешный перевод со счёта %s на счёт %s на сумму %s"
                 .formatted(
                         event.fromAccountNumber(),

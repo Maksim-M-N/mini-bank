@@ -1,5 +1,6 @@
 package mikhailov.dev.service;
 
+import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
@@ -13,6 +14,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
+@Slf4j
 @Service
 @Transactional(readOnly = true)
 public class AccountService {
@@ -55,7 +57,9 @@ public class AccountService {
                 .orElseThrow(() -> new AccountNotFoundException("Счёт с ID " + accountId + " не найден"));
 
         AccountStatus oldStatus = account.getStatus();
+
         if (oldStatus == status) {
+            log.debug("Skipping unchanged account status accountId={} status={}", accountId, status);
             return;
         }
 

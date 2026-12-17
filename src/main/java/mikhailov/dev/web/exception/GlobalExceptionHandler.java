@@ -16,6 +16,7 @@ import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.HandlerMapping;
 
 import java.time.Instant;
 import java.util.List;
@@ -28,7 +29,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleAccountNotFound(
             AccountNotFoundException exception, HttpServletRequest request) {
 
-        log.warn("Account not found: {}", exception.getMessage());
+        log.warn("Account not found for {} {}", request.getMethod(),
+                request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
 
         return buildErrorResponse(
                 HttpStatus.NOT_FOUND,
@@ -41,7 +43,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleIllegalArgument(
             IllegalArgumentException exception, HttpServletRequest request) {
 
-        log.warn("Invalid argument: {}", exception.getMessage());
+        log.warn("Invalid argument for {} {}", request.getMethod(),
+                request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
 
         return buildErrorResponse(
                 HttpStatus.BAD_REQUEST,
@@ -54,9 +57,8 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleMethodArgumentTypeMismatch(
             MethodArgumentTypeMismatchException exception, HttpServletRequest request) {
 
-        log.warn("Invalid parameter value: name={}, value={}, expectedType={}",
+        log.warn("Invalid parameter name={} expectedType={}",
                 exception.getName(),
-                exception.getValue(),
                 exception.getRequiredType());
 
         return buildErrorResponse(
@@ -85,7 +87,7 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleTransferException(
             TransferException exception, HttpServletRequest request) {
 
-        log.warn("Transfer rejected: {}", exception.getMessage());
+        log.debug("Returning HTTP 409 for rejected transfer");
 
         return buildErrorResponse(
                 HttpStatus.CONFLICT,
@@ -112,7 +114,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ApiErrorResponse> handleHttpMessageNotReadable(HttpServletRequest request) {
         log.warn("Invalid request body for {} {}",
-                request.getMethod(), request.getRequestURI());
+                request.getMethod(), request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE));
 
         return buildErrorResponse(
                 HttpStatus.BAD_REQUEST,
@@ -140,7 +142,7 @@ public class GlobalExceptionHandler {
 
         log.error("Unexpected error during {} {}",
                 request.getMethod(),
-                request.getRequestURI(),
+                request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE),
                 exception);
 
         return buildErrorResponse(

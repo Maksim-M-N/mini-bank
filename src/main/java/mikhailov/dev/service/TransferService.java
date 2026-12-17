@@ -1,5 +1,6 @@
 package mikhailov.dev.service;
 
+import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.config.BankProperties;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.Transfer;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
+@Slf4j
 @Service
 @Transactional(readOnly = true)
 public class TransferService {
@@ -37,6 +39,9 @@ public class TransferService {
     @Transactional
     public Transfer transfer(String fromAccountNumber, String toAccountNumber,
                              BigDecimal amount, String comment) {
+        log.info("Transfer started: from={}, to={}, amount={}",
+                fromAccountNumber, toAccountNumber, amount);
+
         try {
             return executeTransfer(fromAccountNumber, toAccountNumber, amount, comment);
         } catch (RuntimeException exception) {
@@ -46,6 +51,9 @@ public class TransferService {
                     amount,
                     getFailureReason(exception)
             );
+
+            log.warn("Transfer failed: from={}, to={}, amount={}, reason={}",
+                    fromAccountNumber, toAccountNumber, amount, event.reason());
 
             eventPublisher.publishEvent(event);
 
@@ -132,7 +140,7 @@ public class TransferService {
         return switch (exception) {
             case TransferException e -> e.getMessage();
             case AccountNotFoundException e -> e.getMessage();
-            case IllegalArgumentException e -> "Некорректные параметры перевода";
+            case IllegalArgumentException ignored -> "Некорректные параметры перевода";
             default -> "Внутренняя ошибка при выполнении перевода";
         };
     }

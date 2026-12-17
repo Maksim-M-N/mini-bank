@@ -185,7 +185,7 @@ public class JdbcAccountRepository implements AccountRepository {
                 return executeFindByAccountNumber(connection, accountNumber);
             }
         } catch (SQLException e) {
-            throw new RuntimeException("Не удалось загрузить счёт с номером:" + accountNumber, e);
+            throw new RuntimeException("Не удалось загрузить счёт по номеру", e);
         }
     }
 
