@@ -20,7 +20,7 @@ public class Transfer {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column (nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
     @Enumerated(EnumType.STRING)
@@ -41,7 +41,7 @@ public class Transfer {
     @JoinColumn(name = "to_account_id", nullable = false)
     private Account toAccount;
 
-    public Transfer (Account fromAccount, Account toAccount, BigDecimal amount, String comment) {
+    public Transfer(Account fromAccount, Account toAccount, BigDecimal amount, String comment) {
         if (fromAccount == null || toAccount == null || amount == null) {
             throw new IllegalArgumentException("Счета и сумма перевода не должны быть null");
         }
