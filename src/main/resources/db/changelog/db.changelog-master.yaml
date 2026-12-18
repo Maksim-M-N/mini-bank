@@ -1,0 +1,19 @@
+databaseChangeLog:
+  - include:
+      file: changes/001-create-clients.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/002-create-accounts.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/003-create-transfers.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/004-create-audit-events.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/005-create-indexes.sql
+      relativeToChangelogFile: true
+  - include:
+      file: changes/006-insert-demo-data.sql
+      relativeToChangelogFile: true
