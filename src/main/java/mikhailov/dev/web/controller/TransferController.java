@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.domain.Transfer;
 import mikhailov.dev.service.TransferService;
+import mikhailov.dev.service.command.TransferCommand;
 import mikhailov.dev.web.dto.request.CreateTransferRequest;
 import mikhailov.dev.web.dto.response.TransferResponse;
 import mikhailov.dev.web.mapper.TransferWebMapper;
@@ -60,15 +61,15 @@ public class TransferController {
     }
 
     @PostMapping
-    public ResponseEntity<TransferResponse> createTransfer(@RequestBody @Valid CreateTransferRequest request) {
-        log.debug("POST /api/v1/transfers");
-        Transfer transfer = transferService.transfer(
-                request.fromAccountNumber(),
-                request.toAccountNumber(),
-                request.amount(),
-                request.comment()
-        );
+    public ResponseEntity<TransferResponse> createTransfer(
+            @RequestBody @Valid CreateTransferRequest request) {
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(transferWebMapper.toResponse(transfer));
+        log.debug("POST /api/v1/transfers");
+
+        TransferCommand command = transferWebMapper.toCommand(request);
+        Transfer transfer = transferService.transfer(command);
+
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(transferWebMapper.toResponse(transfer));
     }
 }

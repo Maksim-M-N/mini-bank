@@ -7,17 +7,16 @@ import lombok.NoArgsConstructor;
 import mikhailov.dev.domain.enums.AccountStatus;
 import mikhailov.dev.domain.enums.CurrencyCode;
 import mikhailov.dev.exception.AccountStatusException;
+import mikhailov.dev.exception.TransferException;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 
 @Entity
+@Getter
 @Table(name = "accounts")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-@Getter
 public class Account {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -34,7 +33,7 @@ public class Account {
     @Column(name = "status", nullable = false, length = 32)
     private AccountStatus status = AccountStatus.ACTIVE;
 
-    @Column(name = "balance", nullable = false, precision = 19, scale = 2)
+    @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance = BigDecimal.ZERO;
 
     @CreationTimestamp
@@ -48,77 +47,70 @@ public class Account {
     @JoinColumn(name = "client_id", nullable = false)
     private Client client;
 
-    @Getter(AccessLevel.NONE)
-    @OneToMany(fetch = FetchType.LAZY, mappedBy = "fromAccount")
-    private List<Transfer> transfersFrom = new ArrayList<>();
-
-    @Getter(AccessLevel.NONE)
-    @OneToMany(fetch = FetchType.LAZY,mappedBy = "toAccount")
-    private List<Transfer> transfersTo = new ArrayList<>();
-
     public Account(String accountNumber, CurrencyCode currencyCode, Client client) {
         this.accountNumber = accountNumber;
         this.currencyCode = currencyCode;
         this.client = client;
     }
 
-    public void changeBalance(BigDecimal newBalance) {
-        if (newBalance == null) {
-            throw new IllegalArgumentException("Новый баланс счёта не может быть null.");
+    public void withdraw(BigDecimal amount) {
+        validateOperation(amount);
+
+        if (amount.compareTo(balance) > 0) {
+            throw new TransferException(
+                    "Недостаточно средств на счёте отправителя");
         }
 
-        if (newBalance.compareTo(BigDecimal.ZERO) < 0) {
-            throw new IllegalArgumentException("Новый баланс счёта не может быть отрицательным.");
-        }
-
-        this.balance = newBalance;
+        balance = balance.subtract(amount);
     }
 
-    public void changeStatus(AccountStatus status) {
-        if (status == null) {
-            throw new IllegalArgumentException("Статус счёта не может быть null.");
-        }
+    public void deposit(BigDecimal amount) {
+        validateOperation(amount);
 
-        if (status == AccountStatus.CLOSED) {
-            closeAccount();
-        }
-
-        if (status == AccountStatus.ACTIVE) {
-            this.closedAt = null;
-            this.status = AccountStatus.ACTIVE;
-        }
-
-        if (status == AccountStatus.BLOCKED) {
-            this.closedAt = null;
-            this.status = AccountStatus.BLOCKED;
-        }
+        balance = balance.add(amount);
     }
 
-    public static Account restore(Long id, String accountNumber,
-                                  CurrencyCode currencyCode, AccountStatus status,
-                                  BigDecimal balance, Instant openedAt,
-                                  Instant closedAt, Client client) {
-        Account account = new Account();
+    public void changeStatus(AccountStatus newStatus) {
+        if (newStatus == null) {
+            throw new IllegalArgumentException("Статус счёта не может быть null");
+        }
 
-        account.id = id;
-        account.accountNumber = accountNumber;
-        account.currencyCode = currencyCode;
-        account.status = status;
-        account.balance = balance;
-        account.openedAt = openedAt;
-        account.closedAt = closedAt;
-        account.client = client;
-        return account;
+        if (status == newStatus) {
+            return;
+        }
+
+        switch (newStatus) {
+            case CLOSED -> closeAccount();
+            case ACTIVE, BLOCKED -> {
+                status = newStatus;
+                closedAt = null;
+            }
+        }
     }
 
     private void closeAccount() {
         if (balance.signum() != 0) {
-            throw new AccountStatusException("Невозможно закрыть счёт с ненулевым балансом");
+            throw new AccountStatusException(
+                    "Невозможно закрыть счёт с ненулевым балансом");
         }
 
-        if (status != AccountStatus.CLOSED) {
-            this.status = AccountStatus.CLOSED;
-            this.closedAt = Instant.now();
+        status = AccountStatus.CLOSED;
+        closedAt = Instant.now();
+    }
+
+    private void validateOperation(BigDecimal amount) {
+        if (status != AccountStatus.ACTIVE) {
+            throw new TransferException("Счёт должен быть активным");
+        }
+
+        if (amount == null || amount.signum() <= 0) {
+            throw new IllegalArgumentException(
+                    "Сумма операции должна быть больше нуля");
+        }
+
+        if (amount.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException(
+                    "Недопустимая точность суммы операции");
         }
     }
 }

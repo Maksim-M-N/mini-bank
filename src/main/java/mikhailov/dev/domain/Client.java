@@ -31,20 +31,8 @@ public class Client {
     @OneToMany(mappedBy = "client", fetch = FetchType.LAZY)
     private List<Account> accounts = new ArrayList<>();
 
-    public Client (String fullName, String phone) {
+    public Client(String fullName, String phone) {
         this.fullName = fullName;
         this.phone = phone;
-    }
-
-    public static Client restore(Long id, String fullName,
-                                 String phone, Instant createdAt) {
-        Client client = new Client();
-
-        client.id = id;
-        client.fullName = fullName;
-        client.phone = phone;
-        client.createdAt = createdAt;
-
-        return client;
     }
 }

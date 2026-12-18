@@ -1,5 +1,6 @@
 package mikhailov.dev.service;
 
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import mikhailov.dev.domain.Account;
 import mikhailov.dev.domain.enums.AccountStatus;
@@ -16,61 +17,61 @@ import java.util.List;
 
 @Slf4j
 @Service
+@RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AccountService {
     private final ApplicationEventPublisher eventPublisher;
     private final AccountRepository accountRepository;
 
-    public AccountService(ApplicationEventPublisher eventPublisher, AccountRepository accountRepository) {
-        this.eventPublisher = eventPublisher;
-        this.accountRepository = accountRepository;
-    }
-
     public Account getByAccountNumber(String accountNumber) {
-        return accountRepository.findByAccountNumber(accountNumber).orElseThrow(
-                () -> new AccountNotFoundException("Счёт с номером " + accountNumber + " не найден"));
+        return accountRepository.findByAccountNumber(accountNumber)
+                .orElseThrow(() -> new AccountNotFoundException(
+                        "Счёт с номером " + accountNumber + " не найден"));
     }
 
-    public List<Account> getAccountsByClientId(Long id) {
-        return accountRepository.findAllByClientId(id);
+    public List<Account> getAccountsByClientId(Long clientId) {
+        return accountRepository.findAllByClient_IdOrderByIdAsc(clientId);
     }
 
     public List<Account> getActiveAccounts() {
-        return accountRepository.findActiveAccounts();
+        return accountRepository.findByStatusOrderByIdAsc(AccountStatus.ACTIVE);
     }
 
     public List<Account> getBlockedAccounts() {
-        return accountRepository.findBlockedAccounts();
+        return accountRepository.findByStatusOrderByIdAsc(AccountStatus.BLOCKED);
     }
 
     public List<Account> getAccountsByCurrency(CurrencyCode currency) {
-        return accountRepository.findAccountsByCurrency(currency);
+        return accountRepository.findByCurrencyCodeOrderByIdAsc(currency);
     }
 
     public List<Account> getAccountsWithBalanceGreaterThan(BigDecimal amount) {
-        return accountRepository.findAccountsWithBalanceGreaterThan(amount);
+        return accountRepository.findByBalanceGreaterThanOrderByIdAsc(amount);
     }
 
     @Transactional
     public void updateStatus(Long accountId, AccountStatus status) {
         Account account = accountRepository.findByIdForUpdate(accountId)
-                .orElseThrow(() -> new AccountNotFoundException("Счёт с ID " + accountId + " не найден"));
+                .orElseThrow(() -> new AccountNotFoundException(
+                        "Счёт с ID " + accountId + " не найден"));
 
         AccountStatus oldStatus = account.getStatus();
 
         if (oldStatus == status) {
-            log.debug("Skipping unchanged account status accountId={} status={}", accountId, status);
+            log.debug("Skipping unchanged account status accountId={} status={}",
+                    accountId, status);
             return;
         }
 
-        accountRepository.updateStatus(accountId, status);
+        account.changeStatus(status);
 
         AccountStatusChangedEvent event = new AccountStatusChangedEvent(
                 account.getId(),
                 account.getAccountNumber(),
                 oldStatus,
-                status
+                account.getStatus()
         );
+
         eventPublisher.publishEvent(event);
     }
 }

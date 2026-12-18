@@ -1,8 +1,8 @@
-package mikhailov.dev.web.dto.response.report;
+package mikhailov.dev.dto;
 
 import java.math.BigDecimal;
 
-public record RichClientResponse(
+public record RichClientSummary(
         String fullName,
         BigDecimal totalBalance
 ) {}

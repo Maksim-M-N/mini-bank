@@ -1,6 +1,5 @@
 package mikhailov.dev.config;
 
-
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -9,8 +8,8 @@ import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
 
-@ConfigurationProperties(prefix = "bank")
 @Validated
+@ConfigurationProperties(prefix = "bank")
 public record BankProperties(@Valid @NotNull Transfer transfer, @NotNull Audit audit) {
     public record Transfer(
             @NotNull @Positive BigDecimal maxAmount,

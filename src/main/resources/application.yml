@@ -1,20 +1,26 @@
 spring:
-  profiles:
-    active:
-      - jdbc
+  application:
+    name: mini-bank-spring
   datasource:
-    url: jdbc:postgresql://localhost:5432/mydb
-    username: postgres
-    password: postgres
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/mydb}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:postgres}
+  liquibase:
+    change-log: classpath:db/changelog/db.changelog-master.yaml
   jpa:
+    open-in-view: false
     hibernate:
       ddl-auto: validate
+  main:
+    banner-mode: off
+
 bank:
   transfer:
     max-amount: 1000000
     allow-same-currency-only: true
   audit:
     enabled: true
+
 management:
   endpoints:
     web:
