@@ -22,7 +22,6 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class ReportService {
-
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
 

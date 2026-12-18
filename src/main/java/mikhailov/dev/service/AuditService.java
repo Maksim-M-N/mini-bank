@@ -22,7 +22,6 @@ import java.util.List;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class AuditService {
-
     private final AuditEventRepository auditEventRepository;
     private final BankProperties properties;
 
@@ -41,7 +40,7 @@ public class AuditService {
     }
 
     public Page<AuditEvent> findAll(Pageable pageable) {
-        return auditEventRepository.findAllByOrderByCreatedAtDesc(pageable);
+        return auditEventRepository.findAllByOrderByCreatedAtDescIdDesc(pageable);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

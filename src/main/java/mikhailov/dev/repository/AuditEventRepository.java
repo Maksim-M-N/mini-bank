@@ -12,5 +12,5 @@ public interface AuditEventRepository extends JpaRepository<AuditEvent, Long> {
     List<AuditEvent> findByAccountNumberOrderByCreatedAtDesc(String accountNumber);
     List<AuditEvent> findByEventTypeOrderByCreatedAtDesc(AuditEventType auditEventType);
     List<AuditEvent> findBySuccessFalseOrderByCreatedAtDesc();
-    Page<AuditEvent> findAllByOrderByCreatedAtDesc(Pageable pageable);
+    Page<AuditEvent> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 }

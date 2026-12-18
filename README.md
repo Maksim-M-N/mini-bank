@@ -4,72 +4,25 @@ REST API на Java 21, Spring Boot 4.2.1, Spring Data JPA и PostgreSQL. При�
 
 ## Запуск
 
-Нужны JDK 21, Maven 3.9 и работающий PostgreSQL с утилитами `createdb` и `psql`. Команды ниже рассчитаны на PowerShell и выполняются из корня проекта. Проверьте через `mvn -version`, что Maven использует JDK 21.
+Нужны JDK 21, Maven 3.9 и работающий PostgreSQL.
 
-### 1. Подготовьте пустую базу
+### 1. Подготовьте PostgreSQL
 
-Для примера используется отдельная локальная база `mini_bank_demo`. Если уже есть подготовленная база со схемой проекта, пропустите этот шаг и укажите её имя в `DB_URL`.
+Создайте пустую базу `mini_bank_demo`. В настройках запуска приложения задайте переменные окружения.
 
-```powershell
-createdb -h localhost -p 5432 -U postgres -E UTF8 mini_bank_demo
-```
+| Переменная | Значение |
+|---|---|
+| `DB_URL` | `jdbc:postgresql://localhost:5432/mini_bank_demo` |
+| `DB_USERNAME` | Имя пользователя PostgreSQL с правом создавать таблицы и индексы |
+| `DB_PASSWORD` | Пароль этого пользователя |
 
-После успешного создания базы выполните оба скрипта в одной транзакции.
+### 2. Выберите режим запуска
 
-```powershell
-$env:PGCLIENTENCODING = "UTF8"
-psql -h localhost -p 5432 -U postgres -d mini_bank_demo -v ON_ERROR_STOP=1 -1 -f src/main/resources/schema.sql -f src/main/resources/data.sql
-```
+- **С демоданными** — задайте `SPRING_PROFILES_ACTIVE=dev`. [Профиль dev](src/main/resources/application-dev.yml) включает контекст Liquibase `dev`. При первом запуске [миграция демоданных](src/main/resources/db/changelog/changes/006-insert-demo-data.sql) добавит 6 клиентов, 8 счетов и 15 переводов. Используйте свежую базу, поскольку скрипт ссылается на конкретные ID клиентов и счетов.
+- **Только схема** — оставьте профиль `dev` выключенным. Если демоданные уже загружены, отключение профиля их сохранит.
 
-[Схема](src/main/resources/schema.sql) создаёт таблицы и индексы. [Демонстрационные данные](src/main/resources/data.sql) добавляют клиентов, счета и переводы. Выполняйте скрипты один раз на пустой базе. При запуске Hibernate проверяет схему (`ddl-auto: validate`), автозапуск SQL отключён.
+Запустите `MiniBankApplication` из IDE или выполните `mvn spring-boot:run` из корня проекта. Liquibase применит миграции из [главного changelog](src/main/resources/db/changelog/db.changelog-master.yaml), затем Hibernate проверит схему (`ddl-auto: validate`). При повторном запуске Liquibase пропустит уже выполненные изменения.
 
-### 2. Задайте подключение и запустите приложение
-
-```powershell
-$env:DB_URL = "jdbc:postgresql://localhost:5432/mini_bank_demo"
-$env:DB_USERNAME = "postgres"
-$env:DB_PASSWORD = (Get-Credential -UserName $env:DB_USERNAME -Message "Пароль PostgreSQL").GetNetworkCredential().Password
-mvn spring-boot:run
-```
-
-Переменные действуют в текущем терминале. При запуске из IntelliJ IDEA задайте их в **Run → Edit Configurations → Environment variables** для `MiniBankApplication`. В [application.yml](src/main/resources/application.yml) без переопределения адрес указывает на `localhost:5432/mydb`. Задавайте свой пароль через окружение.
-
-Для сборки и запуска JAR можно использовать те же переменные.
-
-```powershell
-mvn package
-java -jar target/mini-bank-spring-1.0-SNAPSHOT.jar
-```
-
-### 3. Проверьте перевод
-
-Откройте второй терминал PowerShell. Убедитесь, что приложение отвечает, и прочитайте баланс первого счёта.
-
-```powershell
-$base = "http://localhost:8080"
-$api = "$base/api/v1"
-Invoke-RestMethod "$base/actuator/health"
-Invoke-RestMethod "$api/accounts/40817810000000000001"
-```
-
-Ожидаемый статус приложения — `UP`. Следующий запрос изменит балансы двух учебных счетов.
-
-```powershell
-$body = @{
-    fromAccountNumber = "40817810000000000001"
-    toAccountNumber   = "40817810000000000006"
-    amount            = 80.00
-    comment           = "Возврат долга"
-} | ConvertTo-Json
-
-Invoke-RestMethod -Method Post -Uri "$api/transfers" -ContentType "application/json; charset=utf-8" -Body $body
-Invoke-RestMethod "$api/accounts/40817810000000000001"
-Invoke-RestMethod "$api/accounts/40817810000000000006"
-Invoke-RestMethod "$api/reports/accounts/40817810000000000006/history"
-Invoke-RestMethod "$api/audit-events/account/40817810000000000001"
-```
-
-После первого перевода на свежих данных ожидается `201 Created` и статус `SUCCESS`. Баланс счёта № 1 уменьшится с 15 000,50 до 14 920,50 RUB, а счёта № 6 вырастет с 980 до 1 060 RUB. В истории получателя перевод будет входящим (`INCOMING`). Повторный POST создаст ещё один перевод.
 
 ## API
 
@@ -124,7 +77,7 @@ Invoke-RestMethod "$api/audit-events/account/40817810000000000001"
 | GET | `/audit-events/account/{accountNumber}` | События по номеру счёта |
 | GET | `/audit-events/failed` | Неуспешные события |
 
-Запись управляется настройкой `bank.audit.enabled`. Приложение создаёт события `TRANSFER_SUCCESS`, `TRANSFER_FAILED` и `ACCOUNT_STATUS_CHANGED`. Переводы привязаны к номеру отправителя. Для просмотра входящих переводов используйте историю получателя. Вставки из `data.sql` не создают событий.
+Запись управляется настройкой `bank.audit.enabled`. Приложение создаёт события `TRANSFER_SUCCESS`, `TRANSFER_FAILED` и `ACCOUNT_STATUS_CHANGED`. Переводы привязаны к номеру отправителя. Для просмотра входящих переводов используйте историю получателя.
 
 ### Ошибки и диагностика
 
@@ -142,10 +95,6 @@ Invoke-RestMethod "$api/audit-events/account/40817810000000000001"
 4. После фиксации транзакции слушатель обрабатывает успешное событие. При исключении внутри операции сервис публикует событие ошибки и повторно выбрасывает исключение. Слушатель обрабатывает это событие после отката. Аудит записывается в отдельной транзакции. Ошибки HTTP-валидации до входа в сервис в этот журнал не попадают.
 
 ## Тесты
-
-```powershell
-mvn test
-```
 
 - [AccountTest](src/test/java/mikhailov/dev/domain/AccountTest.java) проверяет операции со счётом, ограничения суммы и условия закрытия.
 - [TransferServiceTest](src/test/java/mikhailov/dev/service/TransferServiceTest.java) проверяет оба направления перевода, порядок обращений к репозиторию, лимит, остаток, валюты и публикацию событий.
